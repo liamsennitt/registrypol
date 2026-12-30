@@ -1,5 +1,3 @@
-import re
-
 from registrypol.values import RegistryValue
 
 
@@ -29,10 +27,10 @@ class RegistryPolicy():
     def from_bytes(cls, bytes):
         values = []
 
-        matches = re.findall(rb'(\x5b\x00.*?\x5d\x00)', bytes[len(cls._header):])
-
-        for match in matches:
-            values.append(RegistryValue.from_bytes(match))
+        offset = len(cls._header)
+        while offset < len(bytes):
+            value, offset = RegistryValue._read_from(bytes, offset)
+            values.append(value)
 
         return cls(values=values)
     
