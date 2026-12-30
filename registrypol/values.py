@@ -82,15 +82,45 @@ class RegistryValue():
 
     @classmethod
     def from_bytes(cls, input_bytes):
-        key, value, type, size, data = bytes(input_bytes[2:-2]).split(b'\x3b\x00', 4)
+        value, _ = cls._read_from(bytes(input_bytes), 0)
+        return value
 
-        return cls(
-            key=key.decode('utf-16-le'),
-            value=value.decode('utf-16-le'),
-            type=int.from_bytes(type, 'little'),
-            size=int.from_bytes(size, 'little'),
-            data=data
-        )
+    @classmethod
+    def _read_from(cls, raw, offset):
+        if raw[offset:offset + 2] != b'[\x00':
+            raise ValueError('expected opening bracket')
+        offset += 2
+
+        def read_string():
+            nonlocal offset
+            start = offset
+            while raw[offset:offset + 2] != b';\x00':
+                if offset >= len(raw):
+                    raise ValueError('unterminated registry string')
+                offset += 2
+            text = raw[start:offset].decode('utf-16-le')
+            offset += 2
+            return text
+
+        def read_dword():
+            nonlocal offset
+            end = offset + 4
+            if raw[end:end + 2] != b';\x00':
+                raise ValueError('invalid registry type or size field')
+            number = int.from_bytes(raw[offset:end], 'little')
+            offset = end + 2
+            return number
+
+        key = read_string()
+        value = read_string()
+        kind = read_dword()
+        size = read_dword()
+
+        # The payload may contain any bytes, including the closing bracket.
+        end = offset + size
+        if raw[end:end + 2] != b']\x00':
+            raise ValueError('expected closing bracket after registry data')
+        return cls(key=key, value=value, type=kind, size=size, data=raw[offset:end]), end + 2
 
     def to_bytes(self):
         return b'\x5b\x00%b\x3b\x00%b\x3b\x00%b\x3b\x00%b\x3b\x00%b\x5d\x00' % (
